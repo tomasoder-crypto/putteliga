@@ -7,3 +7,40 @@
 
 /* PuttLiga 2.0 – account screens */
 .auth-wrap{max-width:1030px;margin:0 auto;padding:56px 28px 100px;display:grid;grid-template-columns:1fr 420px;gap:55px;align-items:center;min-height:calc(100vh - 82px)}.auth-intro h1{font-size:clamp(40px,5vw,67px);letter-spacing:-2px;line-height:1.04;margin:10px 0 20px}.auth-intro h1 em{font-style:normal;color:var(--lime)}.auth-intro p{max-width:440px;color:var(--muted);line-height:1.7}.auth-card{padding:32px}.auth-card h2{font-size:28px;margin:0 0 7px}.auth-card>p{color:var(--muted);font-size:13px;margin:0 0 22px}.auth-form{display:grid;gap:10px}.auth-form label{font-size:11px;font-weight:800;letter-spacing:1px;color:var(--muted);margin-top:7px}.auth-form input{min-height:49px;background:#101924;border:1px solid #4b596b;color:#fff;border-radius:10px;padding:12px;font-size:15px}.auth-switch{margin-top:20px;text-align:center;color:var(--muted);font-size:12px}.auth-switch .btn{font-size:12px}.auth-switch>div{margin-top:7px}@media(max-width:780px){.auth-wrap{grid-template-columns:1fr;padding:35px 16px 110px;gap:26px;align-items:start}.auth-intro h1{font-size:45px}.auth-intro p{font-size:13px;margin-bottom:0}.auth-card{padding:24px}}
+
+/* PutteLiga v3: treningsstatistikk per lengde */
+.stats-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 5px}.stats-filters button{background:var(--surface);border:1px solid #465666;color:#d0dae2;border-radius:10px;padding:11px 15px;font-size:13px;font-weight:850;cursor:pointer}.stats-filters button.active{background:var(--lime);color:#1a281e;border-color:var(--lime)}
+.distance-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:11px}
+.distance-stat-card{display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:17px;text-align:left;background:var(--surface);border:1px solid #40505e;border-radius:15px;color:var(--text);cursor:pointer;gap:9px;transition:border-color .15s,transform .15s}
+.distance-stat-card:focus-visible,.stats-filters button:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+.distance-stat-card.is-selected{border-color:var(--lime);background:linear-gradient(155deg,#2b3a31,#1c2835)}
+.distance-stat-card:hover{border-color:#b6e779}
+.distance-stat-top{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.distance-stat-top strong{font-size:20px;white-space:nowrap}
+.distance-stat-top strong span{font-size:12px;color:#becbd5}
+.distance-stat-top>span{font-size:10px;color:#9cabb8}
+.distance-stat-pct{font-size:38px;line-height:1;letter-spacing:-1px;font-weight:950;color:var(--lime)}
+.distance-stat-pct span{font-size:19px}
+.distance-stat-count{font-size:11px;color:#b6c3ce}
+.distance-stat-action{font-size:11px;font-weight:900;color:var(--lime);margin-top:1px}
+.stats-detail-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.stats-detail-metrics>div{display:flex;flex-direction:column;gap:5px;background:#243344;border:1px solid #3a4b5a;border-radius:13px;padding:14px}
+.stats-detail-metrics small{color:#b0bec9;font-size:10px;font-weight:850;letter-spacing:.6px}
+.stats-detail-metrics strong{font-size:30px;letter-spacing:-1px;color:var(--lime)}
+.stats-detail-metrics span{font-size:11px;color:#c6d2dc}
+.stats-chart-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.stats-chart-heading strong{font-size:15px}.stats-chart-heading small{font-size:11px;color:var(--muted)}
+.distance-history{margin-top:14px}.distance-history h3{margin:0 0 15px;font-size:17px}
+.stats-table-wrap{overflow-x:auto}.stats-table{border-collapse:collapse;width:100%;min-width:360px}
+.stats-table th{text-align:left;text-transform:uppercase;letter-spacing:.7px;font-size:10px;color:#adbdc8;padding:10px 9px;border-bottom:1px solid #546170}
+.stats-table td{padding:13px 9px;font-size:13px;border-bottom:1px solid #354250;vertical-align:middle}
+.stats-table tr:last-child td{border-bottom:0}
+.stats-table td strong{display:block;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.stats-table td small{display:block;color:#9eadba;margin-top:4px;font-size:10px}
+.stats-table td:not(:first-child){white-space:nowrap;text-align:center}
+.stats-table th:not(:first-child){text-align:center}
+.stats-pct-pill{display:inline-block;background:#314a38;border:1px solid #587e4c;color:#d6f8c0;font-weight:900;padding:5px 8px;border-radius:7px}
+@media(max-width:720px){.distance-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.distance-stat-card{padding:13px}.distance-stat-pct{font-size:32px}.distance-stat-top strong{font-size:18px}.distance-stat-top>span{font-size:9px}.stats-detail-metrics>div{padding:11px}.stats-detail-metrics small{font-size:9px}.stats-detail-metrics strong{font-size:24px}.stats-detail-metrics span{font-size:10px}.stats-chart-heading{align-items:flex-start;flex-direction:column}.stats-filters button{flex:1;padding:10px 7px;font-size:12px}}
+@media(max-width:370px){.stats-detail-metrics{grid-template-columns:1fr 1fr}.stats-detail-metrics>div:last-child{grid-column:1/-1}.distance-stat-count{font-size:10px}}
+
+@media(max-width:720px){.stats-table{min-width:0;table-layout:fixed}.stats-table th,.stats-table td{padding:10px 5px}.stats-table th{font-size:9px}.stats-table th:first-child{width:46%}.stats-table th:nth-child(2){width:19%}.stats-table th:nth-child(3){width:15%}.stats-table th:nth-child(4){width:20%}.stats-table td strong{max-width:100%;font-size:11px}.stats-table td small{font-size:9px}.stats-pct-pill{padding:5px 4px;font-size:11px}}

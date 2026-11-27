@@ -23,7 +23,7 @@
     me:local.me, activeSessionId:local.activeSessionId, selectedDistance:null, inspectId:null,
     modal:null, draft:null, busy:false, toast:null, cloudReady:false, cloudError:'', net:'offline',
     authReady:false, authTab:'login', account:null, profile:null, pendingSignupName:'',
-    personalSessions:[], personalScores:{}, privateActiveId:null, pendingRoom:new URL(location.href).searchParams.get('rom'),
+    personalSessions:[], personalScores:{}, privateActiveId:null, statsDistance:null, statsFilter:'all', pendingRoom:new URL(location.href).searchParams.get('rom'),
   };
   let firebase = null, app = null, auth = null, db = null;
   let unsubs = [], scoreUnsubs = new Map(), personalUnsubs=[];
@@ -78,7 +78,7 @@
     const lifetime=historySessions().reduce((m,s)=>{if(own){const x=statsFor(s,own.id);m.hits+=x.hits;m.putts+=x.attempts;m.points+=x.points;}return m},{hits:0,putts:0,points:0});
     const recent=sessions().slice(0,4);
     return `<section class="hero"><div class="eyebrow">KLAR FOR Å TREFFE?</div><h1>Én putt<br><em>av gangen.</em></h1><p>Registrer hver putt. Utfordre gjengen. Se fremgangen svart på hvitt.</p>
-      <div class="hero-actions">${button(active?'open-active':'new-session',active?'Fortsett økta':'Start ny økt','bright',active?'→':'＋')}${state.mode==='personal'?button('create-room','Opprett fellesrom','ghost','↗'):''}</div><div class="hero-decoration"><div class="target t1"></div><div class="target t2"></div><div class="target t3"></div><div class="disc"></div></div></section>
+      <div class="hero-actions">${button(active?'open-active':'new-session',active?'Fortsett økta':'Start ny økt','bright',active?'→':'＋')}${state.mode==='personal'?button('create-room','Opprett fellesrom','ghost','↗'):state.mode==='cloud'?button('leave-room','Tilbake til min trening','ghost','↩'):''}</div><div class="hero-decoration"><div class="target t1"></div><div class="target t2"></div><div class="target t3"></div><div class="disc"></div></div></section>
       ${!own?`<div class="notice"><div class="notice-icon">✦</div><div><strong>Hvem er du?</strong><p>${state.mode==='cloud'?'Skriv inn navnet ditt for å bli med i rommet.':'Legg til første spiller for å begynne å registrere putter.'}</p></div>${button('add-player','Legg til','small')}</div>`:`<div class="welcome-row"><div>${avatar(own)}<span><small>DIN PROFIL</small><strong>${escapeHtml(own.name)}</strong></span></div>${state.mode==='local'?button('switch-player','Bytt spiller','text'):''}</div>`}
       <div class="metrics">${metric('PUTTER',lifetime.putts,'Totalt registrert')}${metric('TREFFPROSENT',percent(lifetime.hits,lifetime.putts),'Alle økter','%')}${metric('POENG',lifetime.points,'I alle økter')}</div>
       ${active?`<section class="section"><div class="section-head"><h2>Pågående økt</h2><span class="live-badge">● LIVE</span></div>${sessionCard(active,true)}</section>`:''}
@@ -135,17 +135,65 @@
   function renderProgress() {
     const me=currentPlayer();
     if(!me) return `<div class="page-heading"><div class="eyebrow">STATISTIKK</div><h1>Din utvikling<span class="accent-dot">.</span></h1></div>${empty('↗','Ingen spiller valgt','Legg til eller velg en spiller for å følge progresjonen.',button('add-player','Legg til spiller'))}`;
-    const played=historySessions().filter(s=>statsFor(s,me.id).attempts>0).reverse();
-    const totals=played.reduce((a,s)=>{const t=statsFor(s,me.id);a.hit+=t.hits;a.attempts+=t.attempts;return a;},{hit:0,attempts:0});
-    const perDistance={};
-    for(const s of played)for(const d of s.distances){const k=d.meters;perDistance[k] ||= {h:0,t:0};const arr=shotsFor(s.id,me.id)[String(k)]||[];perDistance[k].t+=arr.length;perDistance[k].h+=arr.filter(v=>v===1).length;}
-    const graphPoints=played.slice(-10).map(s=>({...statsFor(s,me.id),name:s.title}));
-    return `<div class="page-heading"><div class="eyebrow">STATISTIKK</div><h1>Din utvikling<span class="accent-dot">.</span></h1><p>Fremgang bygges putt for putt.</p></div>
+
+    // Beregn alltid fra registrerte putter (treff=1, bom=0), aldri planlagt antall.
+    // Historiens skyøkter ligger på spillerens konto. Dermed teller også deltakelse i fellesrom.
+    const allPlayed=historySessions().filter(s=>statsFor(s,me.id).attempts>0).sort((a,b)=>a.createdAt-b.createdAt);
+    const filter=state.statsFilter;
+    const played=allPlayed.filter(s=>filter==='all'||s.type===filter);
+    const total=played.reduce((acc,s)=>{const x=statsFor(s,me.id);acc.h+=x.hits;acc.n+=x.attempts;return acc;},{h:0,n:0});
+    const byDistance=new Map();
+    for(const s of played){
+      for(const d of s.distances){
+        const arr=shotsFor(s.id,me.id)[String(d.meters)]||[];
+        if(!arr.length)continue;
+        const hits=arr.filter(v=>v===1).length;
+        if(!byDistance.has(d.meters))byDistance.set(d.meters,{meters:d.meters,hits:0,attempts:0,rounds:[]});
+        const entry=byDistance.get(d.meters);
+        entry.hits+=hits;entry.attempts+=arr.length;
+        entry.rounds.push({id:s.id,title:s.title,date:s.createdAt,type:s.type,hits,attempts:arr.length,pct:percent(hits,arr.length),points:hits*d.points});
+      }
+    }
+    const distances=[...byDistance.keys()].sort((a,b)=>a-b);
+    const selected=byDistance.get(distances.includes(state.statsDistance)?state.statsDistance:(distances.includes(5)?5:distances[0]));
+    const filters=[['all','Alle økter'],['training','Trening'],['competition','Konkurranse']];
+    const filterUi=`<div class="stats-filters" role="group" aria-label="Filtrer økter">${filters.map(([key,label])=>`<button type="button" data-action="stats-filter" data-filter="${key}" class="${filter===key?'active':''}" aria-pressed="${filter===key}">${label}</button>`).join('')}</div>`;
+    const metricRow=`<div class="metrics">${metric('ØKTER',played.length,'Med registrerte putter')}${metric('TREFF',total.h,`Av ${total.n} putter`)}${metric('TOTALT',total.n?percent(total.h,total.n)+'%':'–','Alle avstander')}</div>`;
+    const summaryCards=distances.map(m=>{
+      const d=byDistance.get(m),pct=percent(d.hits,d.attempts),active=selected?.meters===m;
+      return `<button type="button" class="distance-stat-card ${active?'is-selected':''}" data-action="stats-distance" data-distance="${m}" aria-pressed="${active}" aria-label="Vis statistikk for ${m} meter">
+        <div class="distance-stat-top"><strong>${m} <span>meter</span></strong><span>${d.rounds.length} ${d.rounds.length===1?'økt':'økter'}</span></div>
+        <div class="distance-stat-pct">${pct}<span>%</span></div>
+        <div class="distance-stat-count">${d.hits} treff · ${d.attempts-d.hits} bom · ${d.attempts} putter</div>
+        ${bar(pct)}<div class="distance-stat-action">${active?'Valgt avstand ✓':'Se detaljer →'}</div>
+      </button>`;
+    }).join('');
+    const rounds=selected?.rounds || [];
+    const recent=rounds.slice(-5),recentH=recent.reduce((a,r)=>a+r.hits,0),recentN=recent.reduce((a,r)=>a+r.attempts,0);
+    // "Beste" krever minst tre registreringer, ellers kan én tilfeldig treff gi en misvisende rekord.
+    const qualified=rounds.filter(r=>r.attempts>=3);
+    const best=qualified.length?qualified.reduce((a,b)=>b.pct>a.pct || (b.pct===a.pct && b.attempts>a.attempts)?b:a):null;
+    const latest=rounds.at(-1);
+    const graphPoints=rounds.slice(-10).map(r=>({pct:r.pct,name:r.title}));
+    return `<div class="page-heading"><div class="eyebrow">STATISTIKK</div><h1>Din utvikling<span class="accent-dot">.</span></h1><p>Se nøyaktig hvordan du putter fra hver enkelt avstand.</p></div>
       <div class="welcome-row slim">${avatar(me)}<span><small>STATISTIKK FOR</small><strong>${escapeHtml(me.name)}</strong></span>${state.mode==='local'?button('switch-player','Bytt','text'):''}</div>
-      <div class="metrics">${metric('ØKTER',played.length,'Med registrerte putter')}${metric('TOTALTREFF',totals.hit,'Av '+totals.attempts+' putter')}${metric('TREFFPROSENT',percent(totals.hit,totals.attempts),'Totalt','%')}</div>
-      ${played.length?`<section class="section"><div class="section-head"><h2>Treffprosent over tid</h2><span class="light-label">SISTE ${graphPoints.length} ØKTER</span></div><div class="card chart-card">${graph(graphPoints)}<div class="chart-note">Hvert punkt er én økt, fra eldst til nyest. Treffprosenten beregnes av registrerte putter.</div></div></section>
-      <section class="section"><div class="section-head"><h2>Treff per avstand</h2></div><div class="card distance-stats">${Object.keys(perDistance).sort((a,b)=>a-b).map(m=>{const d=perDistance[m];return `<div class="distance-stat"><div class="distance-row"><strong>${m} meter</strong><span>${d.h}/${d.t} treff <b>${percent(d.h,d.t)}%</b></span></div>${bar(percent(d.h,d.t))}</div>`}).join('')}</div></section>
-      <section class="section"><div class="section-head"><h2>Dine økter</h2></div><div class="session-list">${played.slice().reverse().map(s=>`<div class="session-card"><span class="session-mark">${s.type==='competition'?'🏆':'◎'}</span><span class="session-info"><strong>${escapeHtml(s.title)}</strong><small>${dateShort(s.createdAt)} · ${configSummary(s)}</small></span><span class="session-right"><strong>${statsFor(s,me.id).pct}%</strong><small>${statsFor(s,me.id).hits}/${statsFor(s,me.id).attempts}</small></span></div>`).join('')}</div></section>`:empty('↗','Progresjonen starter her','Gjennomfør noen putteøkter, så vises treffprosent per avstand og utviklingen fra økt til økt.',button('new-session','Start trening'))}`;
+      <section class="section"><div class="section-head"><h2>Velg økttype</h2></div>${filterUi}</section>
+      ${metricRow}
+      ${played.length?`
+      <section class="section"><div class="section-head"><h2>Treffprosent per avstand</h2><span class="light-label">TRYKK PÅ EN AVSTAND</span></div><div class="distance-stat-grid">${summaryCards}</div></section>
+      <section class="section"><div class="section-head"><h2>Detaljer: ${selected.meters} meter</h2><span class="light-label">${rounds.length} ØKTER</span></div>
+        <div class="stats-detail-metrics">
+          <div><small>ALLE PUTTER</small><strong>${percent(selected.hits,selected.attempts)}%</strong><span>${selected.hits}/${selected.attempts} treff</span></div>
+          <div><small>SISTE ${recent.length} ${recent.length===1?'ØKT':'ØKTER'}</small><strong>${recentN?percent(recentH,recentN)+'%':'–'}</strong><span>${recentH}/${recentN} treff</span></div>
+          <div><small>BESTE ØKT</small><strong>${best?best.pct+'%':'–'}</strong><span>${best?`${best.hits}/${best.attempts} treff`:'Minst 3 putter'}</span></div>
+        </div>
+        <div class="card chart-card"><div class="stats-chart-heading"><strong>Utvikling på ${selected.meters} meter</strong><small>Siste ${graphPoints.length} ${graphPoints.length===1?'økt':'økter'}</small></div>
+          ${graph(graphPoints)}<div class="chart-note">Hvert punkt er treffprosenten på ${selected.meters} meter i én økt (fra eldst til nyest). Antall putter kan variere mellom øktene.</div>
+        </div>
+        <div class="card distance-history"><h3>Økt for økt · ${selected.meters} meter</h3><div class="stats-table-wrap"><table class="stats-table"><thead><tr><th>Økt</th><th>Treff</th><th>Bom</th><th>Treff %</th></tr></thead><tbody>${rounds.slice().reverse().map(r=>`<tr><td><strong>${escapeHtml(r.title)}</strong><small>${dateShort(r.date)} · ${r.type==='competition'?'Konkurranse':'Trening'}</small></td><td>${r.hits}/${r.attempts}</td><td>${r.attempts-r.hits}</td><td><span class="stats-pct-pill">${r.pct}%</span></td></tr>`).join('')}</tbody></table></div></div>
+      </section>
+      <section class="section"><div class="section-head"><h2>Samlet treffprosent</h2><span class="light-label">ALLE AVSTANDER</span></div><div class="card chart-card">${graph(played.slice(-10).map(s=>statsFor(s,me.id)))}<div class="chart-note">Dette er totalprosenten for hver økt. Bruk avstandsvalgene over for å sammenligne samme meter over tid.</div></div></section>
+      `:empty('↗',filter==='all'?'Progresjonen starter her':'Ingen økter i denne kategorien',filter==='all'?'Registrer noen putter. Da får du tall og utvikling for hver avstand.':'Velg «Alle økter» eller registrer putter i denne økttypen.',filter==='all'?button('new-session','Start trening'):'')}`;
   }
   function renderMore() {
     const cloud=state.mode==='cloud',account=!!state.account;
@@ -203,7 +251,7 @@
       const link=inviteLink();
       inner=`<div class="modal-kicker">INVITER GJENGEN</div><h2>Del rommet</h2><p>Alle åpner samme adresse og logger inn på sin egen konto. Resultatene kommer live.</p><div class="share-code">${escapeHtml(state.roomId)}</div><div class="copy-link">${escapeHtml(link)}</div><div class="modal-buttons">${button('copy-code','Kopier kode','outline')}${button('copy-invite','Kopier lenke','primary')}</div>`;
     }
-    return `<div class="modal-backdrop" role="presentation"><div class="modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(m.type)}" onclick="event.stopPropagation()"><button class="modal-close" data-action="close-modal" aria-label="Lukk">×</button>${inner}</div></div>`;
+    return `<div class="modal-backdrop" role="presentation"><div class="modal" role="dialog" aria-modal="true" aria-label="${escapeHtml(m.type)}"><button class="modal-close" data-action="close-modal" aria-label="Lukk">×</button>${inner}</div></div>`;
   }
   function render() {
     if(!el)return;
@@ -447,6 +495,8 @@
     const b=e.target.closest('[data-action]');if(!b||b.disabled)return;
     const action=b.dataset.action;
     try {switch(action){
+      case 'stats-filter':state.statsFilter=b.dataset.filter;state.statsDistance=null;render();break;
+      case 'stats-distance':state.statsDistance=Number(b.dataset.distance);render();break;
       case 'tab':if(b.dataset.tab==='ranking'&&state.tab==='putt'&&currentSession())state.inspectId=currentSession().id;setTab(b.dataset.tab);break;
       case 'new-session':openNewSession();break;
       case 'open-active':state.tab='putt';state.selectedDistance=currentSession()?.distances[0]?.meters;render();break;
@@ -479,6 +529,8 @@
       case 'import-json':importJSON();break;
     }}catch(err){toast(err.message||'Noe gikk galt.',true)}
   });
+  // Tastatursnarvei: Lukk popup med Escape.
+  document.addEventListener('keydown', e=>{if(e.key==='Escape' && state.modal){state.modal=null;render();}});
   document.addEventListener('change',e=>{
     const b=e.target;
     if(b.dataset.draft && state.draft){
@@ -508,5 +560,5 @@
   render();initCloud();
   if(location.protocol==='https:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
   // Enkel kontroll i nettleserens konsoll ved feilsøking.
-  window.PuttLiga={version:'2.0',getState:()=>({mode:state.mode,roomId:state.roomId,players:state.players.length,sessions:state.sessions.length,cloudReady:state.cloudReady})};
+  window.PuttLiga={version:'2.1',getState:()=>({mode:state.mode,roomId:state.roomId,players:state.players.length,sessions:state.sessions.length,cloudReady:state.cloudReady})};
 })();
