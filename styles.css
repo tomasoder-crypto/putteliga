@@ -44,3 +44,21 @@
 @media(max-width:370px){.stats-detail-metrics{grid-template-columns:1fr 1fr}.stats-detail-metrics>div:last-child{grid-column:1/-1}.distance-stat-count{font-size:10px}}
 
 @media(max-width:720px){.stats-table{min-width:0;table-layout:fixed}.stats-table th,.stats-table td{padding:10px 5px}.stats-table th{font-size:9px}.stats-table th:first-child{width:46%}.stats-table th:nth-child(2){width:19%}.stats-table th:nth-child(3){width:15%}.stats-table th:nth-child(4){width:20%}.stats-table td strong{max-width:100%;font-size:11px}.stats-table td small{font-size:9px}.stats-pct-pill{padding:5px 4px;font-size:11px}}
+
+/* Adminpanel: visibility is gated in JS, real access is gated by Firestore rules. */
+.admin-pill {border:1px solid #b9ed72;color:#c7fb72;white-space:nowrap}
+.admin-banner{border:1px solid #547c47;background:#1b3428;border-radius:14px;padding:12px 15px;color:#c7fb72;margin-bottom:22px;font-weight:700;font-size:13px}
+.admin-defaults{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.admin-defaults label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:700;color:#b9c3cb}
+.admin-defaults select,.admin-defaults input{width:100%;border:1px solid #38485a;background:#111b27;color:#eaf2f7;border-radius:10px;padding:12px;font-size:15px}
+.admin-defaults .full{grid-column:1 / -1}
+.admin-list{padding:8px 16px}
+.admin-record{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-bottom:1px solid #33414f}
+.admin-record:last-child{border-bottom:0}
+.admin-record strong{display:block;overflow-wrap:anywhere}
+.admin-record small{display:block;color:#a6b5c3;font-size:12px;margin-top:5px;line-height:1.45}
+.admin-actions{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+.btn.danger{background:#842e36;border:1px solid #c86a73;color:white}
+.btn.danger:hover{background:#a83a43}
+.admin-help{font-size:12px;color:#9facb9;margin:10px 2px}
+@media(max-width:560px){.admin-defaults{grid-template-columns:1fr 1fr}.admin-record{flex-direction:column;align-items:stretch}.admin-actions{justify-content:flex-start}.admin-pill{font-size:12px}}

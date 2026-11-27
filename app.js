@@ -5,6 +5,8 @@
   const PREF_KEY = 'puttliga.preferences.v1';
   const ROOM_KEY = 'puttliga.room.v1';
   const SDK = '13.4.0';
+  const ADMIN_EMAIL = 'tomasoder@gmail.com';
+  const COMPETITION_DEFAULTS = Object.freeze({min:5,max:10,attempts:5,firstPoint:1});
   const DEFAULT_LOCAL = () => ({players: [], sessions: [], scores: {}, me: null, activeSessionId: null});
   const el = document.getElementById('app');
   const now = () => Date.now();
@@ -24,10 +26,14 @@
     modal:null, draft:null, busy:false, toast:null, cloudReady:false, cloudError:'', net:'offline',
     authReady:false, authTab:'login', account:null, profile:null, pendingSignupName:'',
     personalSessions:[], personalScores:{}, privateActiveId:null, statsDistance:null, statsFilter:'all', pendingRoom:new URL(location.href).searchParams.get('rom'),
+    competitionDefaults:{...COMPETITION_DEFAULTS}, adminData:{rooms:[],hallSessions:[],users:[],personalSessions:[]},adminLoading:false,adminLoaded:false,
   };
   let firebase = null, app = null, auth = null, db = null;
-  let unsubs = [], scoreUnsubs = new Map(), personalUnsubs=[];
+  let unsubs = [], scoreUnsubs = new Map(), personalUnsubs=[],settingsUnsub=null;
   const cloudAvailable = () => !!window.PUTT_FIREBASE_CONFIG;
+  const adminEmailAccount = () => (state.account?.email || '').trim().toLowerCase() === ADMIN_EMAIL;
+  const isAdmin = () => adminEmailAccount() && state.account?.emailVerified === true; // Security is enforced again in Firestore rules.
+  const adminSettingRef = () => firebase.doc(db,'appSettings','competition');
   const isHost = () => state.mode !== 'cloud' || (!!state.room && state.room.ownerUid === auth?.currentUser?.uid);
   const canShoot = () => !!currentPlayer();
   const players = () => state.players || [];
@@ -71,7 +77,7 @@
     const account = !!state.account;
     const label = cloud ? 'FELLESROM' : (account ? 'MIN KONTO' : 'LOKALT');
     return `<header class="topbar"><div class="top-inner"><button class="brand" data-action="tab" data-tab="home"><span class="brand-mark">◎</span><span><strong>PUTT<span class="brand-light">LIGA</span></strong><small>DISCGOLF · PUTTETRENING</small></span></button>
-      <div class="header-right"><span class="state-pill ${account?'online':''}"><i></i>${label}</span>${cloud?`<button class="room-pill" data-action="share">${escapeHtml(state.roomId)} <span>↗</span></button>`:''}</div></div></header>`;
+      <div class="header-right">${isAdmin()?`<button type="button" class="room-pill admin-pill" data-action="open-admin">⚙ Admin</button>`:''}<span class="state-pill ${account?'online':''}"><i></i>${label}</span>${cloud?`<button class="room-pill" data-action="share">${escapeHtml(state.roomId)} <span>↗</span></button>`:''}</div></div></header>`;
   }
   function renderHome() {
     const active=currentSession(), own=currentPlayer();
@@ -198,12 +204,33 @@
   function renderMore() {
     const cloud=state.mode==='cloud',account=!!state.account;
     return `<div class="page-heading"><div class="eyebrow">INNSTILLINGER</div><h1>Gjengen & appen<span class="accent-dot">.</span></h1><p>Spillere, deling, data og konkurranser.</p></div>
-    ${account?`<section class="section"><div class="section-head"><h2>Min konto</h2></div><div class="card share-panel"><p><strong>${escapeHtml(state.profile?.name||'Spiller')}</strong><br>${escapeHtml(state.account.email||'')}</p><div class="button-wrap">${button('edit-name','Endre navn','secondary')}${button('sign-out','Logg ut','outline')}</div><small class="privacy-note">Egen treningshistorikk er privat og følger kontoen din. Konkurranser du deltar i vises i ditt private arkiv.</small></div></section>`:''}
+    ${account?`<section class="section"><div class="section-head"><h2>Min konto</h2></div><div class="card share-panel"><p><strong>${escapeHtml(state.profile?.name||'Spiller')}</strong><br>${escapeHtml(state.account.email||'')}</p><div class="button-wrap">${button('edit-name','Endre navn','secondary')}${button('sign-out','Logg ut','outline')}</div><small class="privacy-note">Egen treningshistorikk er knyttet til kontoen. Administratoren kan administrere og slette økter ved behov.</small></div></section>`:''}
+    ${isAdmin()?`<section class="section"><div class="section-head"><h2>Administrator</h2></div><div class="card share-panel"><p>Du kan administrere hallkonkurranser, slette økter og endre standardoppsett.</p>${button('open-admin','⚙ Admin-innstillinger','primary')}</div></section>`:adminEmailAccount()?`<section class="section"><div class="section-head"><h2>Bekreft e-post for administrator</h2></div><div class="card share-panel"><p>Bekreft at du eier ${ADMIN_EMAIL} før du får administratortilgang. Dette beskytter dataene til alle spillerne.</p><div class="button-wrap">${button('send-admin-verify','Send bekreftelsesepost','primary')}${button('refresh-admin-verify','Jeg har bekreftet e-posten','outline')}</div></div></section>`:''}
     ${cloud?`<section class="section"><div class="section-head"><h2>Spillere i rommet</h2></div><div class="card members">${players().map(p=>`<div class="member-row">${avatar(p,true)}<div><strong>${escapeHtml(p.name)}</strong><small>${p.id===state.me?'Din profil':'Med i rommet'}</small></div></div>`).join('')}</div></section>`:(!account?`<section class="section"><div class="section-head"><h2>Lokale spillere</h2>${button('add-player','+ Spiller','small')}</div><div class="card members">${players().map(p=>`<div class="member-row">${avatar(p,true)}<div><strong>${escapeHtml(p.name)}</strong></div></div>`).join('')}</div></section>`:'')}
     <section class="section"><div class="section-head"><h2>Spill sammen</h2></div><div class="card share-panel">${cloud?`<span class="field-label">ROMKODE</span><div class="big-code">${escapeHtml(state.roomId)}</div><p>Del koden eller lenken. Alle registrerer sine putter på hver sin telefon, og resultatene oppdateres automatisk.</p><div class="button-wrap">${button('share','Del invitasjon','primary','↗')}${button('leave-room','Tilbake til min trening','outline')}</div>`:
       `<h3>${account?'Konkurranse med gjengen':'Lokal trening'}</h3><p>${account?'Lag et fellesrom eller bli med via en romkode. Du beholder din personlige historikk.':'Logg inn for å lagre på nett og spille på flere telefoner.'}</p>${account?`<div class="button-wrap">${button('create-room','Opprett fellesrom','primary','＋')}${button('join-room-modal','Bli med via kode','outline')}</div>`:`${button('login','Logg inn','primary')}`}`}</div></section>
     <section class="section"><div class="section-head"><h2>Eksport</h2></div><div class="card export-panel"><div class="export-item"><div><strong>Last ned CSV</strong><p>Resultatene du ser i appen, klar for Excel.</p></div>${button('export-csv','CSV ↓','small-ghost')}</div>${!account?`<div class="export-item"><div><strong>Lokal sikkerhetskopi</strong><p>Lagre data fra denne nettleseren.</p></div>${button('export-json','JSON ↓','small-ghost')}</div><div class="export-item"><div><strong>Gjenopprett lokal fil</strong></div>${button('import-json','Importer','small-ghost')}</div>`:''}</div></section>
     <div class="about">PUTTLIGA <span>2.0</span><p>Din utvikling. Deres konkurranse. ◎</p></div>`;
+  }
+  function renderAdmin(){
+    if(!isAdmin())return empty('⚙','Ingen administratortilgang','Denne siden krever bekreftet administratorkonto.');
+    const d=state.adminData;
+    const c=state.competitionDefaults;
+    const hall=d.hallSessions.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+    const personal=d.personalSessions.slice().sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+    const hallRows=hall.map(s=>`<div class="admin-record"><div><strong>${escapeHtml(s.title||'Konkurranse')}</strong><small>${dateShort(s.createdAt)} · Rom ${escapeHtml(s.roomId)} · ${s.status==='active'?'Pågår':'Avsluttet'}</small></div><div class="admin-actions">${button('admin-rename','Gi nytt navn','small-ghost','',`data-room="${escapeHtml(s.roomId)}" data-id="${escapeHtml(s.id)}"`)}${button('admin-confirm-delete','Slett','danger','',`data-kind="hall" data-room="${escapeHtml(s.roomId)}" data-id="${escapeHtml(s.id)}"`)}</div></div>`).join('');
+    const personalRows=personal.map(s=>`<div class="admin-record"><div><strong>${escapeHtml(s.title||'Økt')}</strong><small>${dateShort(s.createdAt)} · ${escapeHtml(s.playerName||'Spiller')} · ${s.sourceRoom?'Kopi av halløkt':'Egentrening'}</small></div><div class="admin-actions">${button('admin-confirm-delete','Slett','danger','',`data-kind="personal" data-owner="${escapeHtml(s.ownerUid)}" data-id="${escapeHtml(s.id)}"`)}</div></div>`).join('');
+    return `<div class="page-heading"><div class="eyebrow">KUN ADMINISTRATOR</div><h1>Admin-innstillinger<span class="accent-dot">.</span></h1><p>Disse valgene er låst til bekreftet ${ADMIN_EMAIL}. Sletting påvirker ekte data i Firebase.</p></div>
+      <div class="admin-banner">🔒 Administrator bekreftet · ${escapeHtml(state.account.email)}</div>
+      <section class="section"><div class="section-head"><h2>Standardoppsett for hallkonkurranser</h2></div><div class="card share-panel"><p>Brukes som startverdier ved nye konkurranser i fellesrom. Spillere kan fortsatt velge avstander og poeng for sin egen runde.</p>
+      <form id="admin-defaults-form" class="admin-defaults"><label>Fra meter<select name="min">${Array.from({length:11},(_,i)=>i+3).map(n=>`<option value="${n}" ${n===c.min?'selected':''}>${n} m</option>`).join('')}</select></label>
+      <label>Til meter<select name="max">${Array.from({length:13},(_,i)=>i+3).map(n=>`<option value="${n}" ${n===c.max?'selected':''}>${n} m</option>`).join('')}</select></label>
+      <label>Putter per avstand<select name="attempts">${[3,5,10,15,20,30].map(n=>`<option value="${n}" ${n===c.attempts?'selected':''}>${n}</option>`).join('')}</select></label>
+      <label>Poeng for korteste avstand<input name="firstPoint" type="number" min="0" max="90" step="1" required value="${c.firstPoint}"></label>
+      <button type="submit" class="btn primary full">Lagre standardoppsett</button></form></div></section>
+      <section class="section"><div class="section-head"><h2>Hallkonkurranser</h2>${button('admin-refresh','Oppdater liste','small-ghost','↻')}</div><div class="card admin-list">${state.adminLoading?'<p>Laster hallkonkurranser og spillerøkter …</p>':hallRows||'<p>Ingen hallkonkurranser registrert.</p>'}</div><p class="admin-help">Når du sletter en hallkonkurranse fjernes også registrerte putter og de tilhørende personlige kopiene for deltakerne. Dette kan ikke angres.</p></section>
+      <section class="section"><div class="section-head"><h2>Alle spillerøkter</h2></div><div class="card admin-list">${state.adminLoading?'<p>Laster …</p>':personalRows||'<p>Ingen personlige økter registrert.</p>'}</div><p class="admin-help">Sletter du kun en personlig kopi av en hallkonkurranse, slettes ikke resultatet på den felles poengtavlen.</p></section>
+      <div class="button-wrap">${button('tab','Tilbake til Mer','outline','↩','data-tab="more"')}</div>`;
   }
   function renderAuthPage(){
     const register=state.authTab==='register',reset=state.authTab==='reset';
@@ -214,11 +241,12 @@
       ${state.toast?`<div class="toast ${state.toast.error?'error':''}">${escapeHtml(state.toast.text)}</div>`:''}${state.busy?'<div class="busy-cover"><div class="spinner"></div></div>':''}`;
   }
   function newDraft() {
-    return {type:state.mode==='personal'?'training':'competition',title:`${state.mode==='personal'?'Puttetrening':'Hallkonkurranse'} ${new Intl.DateTimeFormat('nb-NO',{day:'numeric',month:'short'}).format(new Date())}`,attempts:5,min:5,max:10,points:{}};
+    const values=state.mode==='cloud'?state.competitionDefaults:COMPETITION_DEFAULTS;
+    return {type:state.mode==='personal'?'training':'competition',title:`${state.mode==='personal'?'Puttetrening':'Hallkonkurranse'} ${new Intl.DateTimeFormat('nb-NO',{day:'numeric',month:'short'}).format(new Date())}`,attempts:values.attempts,min:values.min,max:values.max,firstPoint:values.firstPoint,points:{}};
   }
   function draftDistances() {
     const d=state.draft || newDraft(),dist=[];
-    for(let m=Number(d.min);m<=Number(d.max);m++){dist.push({meters:m,points:Number.isFinite(Number(d.points[m]))?Number(d.points[m]):m-Number(d.min)+1})}
+    for(let m=Number(d.min);m<=Number(d.max);m++){dist.push({meters:m,points:Number.isFinite(Number(d.points[m]))?Number(d.points[m]):Number(d.firstPoint??1)+m-Number(d.min)})}
     return dist;
   }
   function renderModal() {
@@ -247,6 +275,10 @@
       inner=`<div class="modal-kicker">AVSLUTT ØKT</div><h2>Avslutte denne runden?</h2><p>Resultatene blir lagret i historikken. Dere kan ikke registrere flere putter på denne økta etterpå.</p><div class="modal-buttons">${button('close-modal','Avbryt','outline')}${button('confirm-finish','Avslutt økta','primary')}</div>`;
     } else if(m.type==='leave-room'){
       inner=`<div class="modal-kicker">BYTT MODUS</div><h2>Forlate fellesrommet?</h2><p>Rommet og resultatene blir liggende på nett. Du går tilbake til din personlige treningshistorikk.</p><div class="modal-buttons">${button('close-modal','Avbryt','outline')}${button('confirm-leave','Forlat rommet','primary')}</div>`;
+    } else if(m.type==='admin-delete' && isAdmin()){
+      inner=`<div class="modal-kicker">ADMINISTRATOR · SLETTING</div><h2>Slette permanent?</h2><p>Du er i ferd med å slette <strong>${escapeHtml(m.title)}</strong>. ${m.kind==='hall'?'Alle resultater i hallkonkurransen og arkivkopiene til deltakerne vil bli slettet.':'Denne spillerøkten blir fjernet fra den personlige historikken.'} Handlingen kan ikke angres.</p><div class="modal-buttons">${button('close-modal','Avbryt','outline')}${button('admin-delete-now','Ja, slett permanent','danger')}</div>`;
+    } else if(m.type==='admin-rename' && isAdmin()){
+      inner=`<div class="modal-kicker">ADMINISTRATOR</div><h2>Gi konkurransen nytt navn</h2><form id="admin-rename-form"><label class="field-label">NYTT NAVN</label><input name="title" maxlength="70" value="${escapeHtml(m.title)}" required><button type="submit" class="btn primary full">Lagre navn</button></form>`;
     } else if(m.type==='share'){
       const link=inviteLink();
       inner=`<div class="modal-kicker">INVITER GJENGEN</div><h2>Del rommet</h2><p>Alle åpner samme adresse og logger inn på sin egen konto. Resultatene kommer live.</p><div class="share-code">${escapeHtml(state.roomId)}</div><div class="copy-link">${escapeHtml(link)}</div><div class="modal-buttons">${button('copy-code','Kopier kode','outline')}${button('copy-invite','Kopier lenke','primary')}</div>`;
@@ -257,10 +289,10 @@
     if(!el)return;
     if(cloudAvailable() && !state.authReady){el.innerHTML='<div class="boot"><div class="logo-mark">◎</div><h1>PuttLiga</h1><p>Kobler til Firebase …</p></div>';return;}
     if(cloudAvailable() && !state.account){el.innerHTML=renderAuthPage();return;}
-    const content=({home:renderHome,putt:renderPutt,ranking:renderBoard,progress:renderProgress,more:renderMore})[state.tab]();
+    const content=({home:renderHome,putt:renderPutt,ranking:renderBoard,progress:renderProgress,more:renderMore,admin:renderAdmin})[state.tab]?.() || renderHome();
     el.innerHTML=`${renderHeader()}<main class="main">${content}</main>${nav()}${renderModal()}${state.toast?`<div class="toast ${state.toast.error?'error':''}" role="status">${state.toast.error?'!':'✓'} ${escapeHtml(state.toast.text)}</div>`:''}${state.busy?'<div class="busy-cover"><div class="spinner"></div></div>':''}`;
   }
-  function setTab(tab) {state.tab=tab;state.modal=null;window.scrollTo({top:0,behavior:'instant'});render();}
+  function setTab(tab) {if(tab==='admin'&&!isAdmin())return toast('Kun verifisert administrator har tilgang.',true);state.tab=tab;state.modal=null;window.scrollTo({top:0,behavior:'instant'});render();}
   function openNewSession(){if(!isHost())return toast('Bare den som opprettet rommet kan starte en økt.',true);if(currentSession())return toast('Avslutt aktiv økt før du starter en ny.',true);state.draft=newDraft();state.modal={type:'new-session'};render()}
   function addPlayerModal() {state.modal={type:state.mode==='cloud'?'join':'add-player'};render()}
   function scoreKey(sid,pid) {return `${sid}::${pid}`}
@@ -438,6 +470,88 @@
     if(state.mode==='cloud')await firebase.updateDoc(firebase.doc(db,'rooms',state.roomId,'players',id),{name:nameClean});
     if(state.mode==='personal')applyPersonalView();
   }
+  async function loadAdminData(){
+    if(!isAdmin()||!db)return;
+    state.adminLoading=true;render();
+    try{
+      const [roomsSnapshot, usersSnapshot]=await Promise.all([
+        firebase.getDocs(firebase.collection(db,'rooms')),
+        firebase.getDocs(firebase.collection(db,'users'))
+      ]);
+      const rooms=roomsSnapshot.docs.map(doc=>({id:doc.id,...doc.data()}));
+      const users=usersSnapshot.docs.map(doc=>({uid:doc.id,...doc.data()}));
+      // The app is for a small putting group. Avoid firing unbounded simultaneous reads.
+      const hallSessions=[];
+      for(const room of rooms){
+        const snap=await firebase.getDocs(firebase.collection(db,'rooms',room.id,'sessions'));
+        snap.docs.forEach(doc=>hallSessions.push({id:doc.id,roomId:room.id,...doc.data()}));
+      }
+      const personalSessions=[];
+      for(const user of users){
+        const snap=await firebase.getDocs(firebase.collection(db,'users',user.uid,'sessions'));
+        snap.docs.forEach(doc=>personalSessions.push({id:doc.id,ownerUid:user.uid,playerName:user.name||'Spiller',...doc.data()}));
+      }
+      if(!isAdmin())return;
+      state.adminData={rooms,users,hallSessions,personalSessions};state.adminLoaded=true;
+    }catch(err){toast('Kunne ikke hente adminoversikt: '+friendlyError(err),true)}
+    finally{state.adminLoading=false;render()}
+  }
+  async function saveAdminDefaults(form){
+    if(!isAdmin())throw Error('Kun administrator kan endre standardoppsettet.');
+    const d=Object.fromEntries(['min','max','attempts','firstPoint'].map(key=>[key,Number(form.elements.namedItem(key)?.value)]));
+    if(!Object.values(d).every(Number.isInteger)||d.min<3||d.min>13||d.max<3||d.max>15||d.max<d.min||d.max-d.min>12||![3,5,10,15,20,30].includes(d.attempts)||d.firstPoint<0||d.firstPoint+d.max-d.min>100)throw Error('Sjekk avstander og poengverdier.');
+    await firebase.setDoc(adminSettingRef(),{...d,updatedAt:now()});
+    state.competitionDefaults=d;toast('Standardoppsettet er oppdatert.');
+  }
+  async function deleteAdminItem(){
+    if(!isAdmin()||state.modal?.type!=='admin-delete')throw Error('Ingen administratortilgang.');
+    const item={...state.modal};state.busy=true;render();
+    try{
+      if(item.kind==='personal'){
+        await firebase.deleteDoc(firebase.doc(db,'users',item.owner,'sessions',item.id));
+      }else{
+        const roomRef=firebase.doc(db,'rooms',item.room),sessionRef=firebase.doc(db,'rooms',item.room,'sessions',item.id);
+        const [roomSnap,scoreSnap]=await Promise.all([
+          firebase.getDoc(roomRef),firebase.getDocs(firebase.collection(db,'rooms',item.room,'sessions',item.id,'scores'))
+        ]);
+        if(scoreSnap.size>220)throw Error('For mange deltakere til trygg sletting her. Kontakt administrator.');
+        const batch=firebase.writeBatch(db);
+        for(const score of scoreSnap.docs){
+          batch.delete(firebase.doc(db,'users',score.id,'sessions',`room-${item.room}-${item.id}`));
+          batch.delete(score.ref);
+        }
+        batch.delete(sessionRef);
+        if(roomSnap.exists()&&roomSnap.data().activeSessionId===item.id)batch.update(roomRef,{activeSessionId:null});
+        await batch.commit();
+      }
+      state.modal=null;await loadAdminData();toast('Økten er slettet.');
+    }catch(err){toast('Kunne ikke slette: '+friendlyError(err),true)}
+    finally{state.busy=false;render()}
+  }
+  async function renameAdminSession(form){
+    if(!isAdmin()||state.modal?.type!=='admin-rename')throw Error('Ingen administratortilgang.');
+    const title=form.elements.namedItem('title').value.trim().slice(0,70),m={...state.modal};
+    if(!title)throw Error('Navnet kan ikke være tomt.');
+    await firebase.updateDoc(firebase.doc(db,'rooms',m.room,'sessions',m.id),{title});
+    state.modal=null;await loadAdminData();toast('Navnet er endret.');
+  }
+  async function refreshAdminVerification(){
+    if(!auth?.currentUser||!adminEmailAccount())return;
+    await firebase.reload(auth.currentUser);
+    await firebase.getIdToken(auth.currentUser,true);
+    state.account=auth.currentUser;
+    if(isAdmin())toast('E-post bekreftet! Administratortilgang er aktivert.');
+    else toast('E-posten er ikke bekreftet ennå. Åpne lenken i e-posten først.',true);
+  }
+  function subscribeCompetitionDefaults(){
+    if(settingsUnsub){settingsUnsub();settingsUnsub=null;}
+    if(!state.account||!db)return;
+    settingsUnsub=firebase.onSnapshot(adminSettingRef(),snap=>{
+      const data=snap.exists()?snap.data():{};
+      state.competitionDefaults={...COMPETITION_DEFAULTS,...Object.fromEntries(['min','max','attempts','firstPoint'].filter(k=>Number.isInteger(data[k])).map(k=>[k,data[k]]))};
+      if(state.tab==='admin')render();
+    },onCloudError);
+  }
   async function submitAuth(form){
     const email=form.querySelector('[name="email"]').value.trim(),password=form.querySelector('[name="password"]')?.value;
     state.busy=true;render();
@@ -446,7 +560,8 @@
       else if(state.authTab==='register'){
         state.pendingSignupName=(form.querySelector('[name="name"]')?.value||'').trim().replace(/\s+/g,' ').slice(0,28);
         if(!state.pendingSignupName)throw Error('Skriv inn visningsnavnet ditt.');
-        await firebase.createUserWithEmailAndPassword(auth,email,password);
+        const credential=await firebase.createUserWithEmailAndPassword(auth,email,password);
+        if(email.toLowerCase()===ADMIN_EMAIL)await firebase.sendEmailVerification(credential.user);
       }else await firebase.signInWithEmailAndPassword(auth,email,password);
     }catch(e){toast(friendlyError(e),true)}finally{state.busy=false;render()}
   }
@@ -471,7 +586,7 @@
       ]);
       firebase={...dbModule,...authModule};app=appModule.initializeApp(window.PUTT_FIREBASE_CONFIG);auth=authModule.getAuth(app);db=dbModule.getFirestore(app);
       authModule.onAuthStateChanged(auth,async user=>{
-        if(!user){clearSubs();personalUnsubs.forEach(f=>f());personalUnsubs=[];state.account=null;state.profile=null;state.authReady=true;state.cloudReady=true;state.mode='local';state.personalSessions=[];state.personalScores={};render();return}
+        if(!user){clearSubs();personalUnsubs.forEach(f=>f());personalUnsubs=[];if(settingsUnsub){settingsUnsub();settingsUnsub=null;}state.account=null;state.profile=null;state.authReady=true;state.cloudReady=true;state.mode='local';state.personalSessions=[];state.personalScores={};state.adminData={rooms:[],hallSessions:[],users:[],personalSessions:[]};state.adminLoaded=false;render();return}
         state.account=user;state.cloudReady=true;state.authReady=true;state.net='online';
         try {
           const ref=firebase.doc(db,'users',user.uid),snap=await firebase.getDoc(ref);
@@ -480,7 +595,7 @@
             const chosen=state.pendingSignupName || user.email?.split('@')[0]?.slice(0,28) || 'Spiller';
             await saveProfile(chosen);
           }
-          state.pendingSignupName='';subscribePersonal();
+          state.pendingSignupName='';subscribePersonal();subscribeCompetitionDefaults();
           const code=state.pendingRoom||new URL(location.href).searchParams.get('rom')||localStorage.getItem(ROOM_KEY);
           state.pendingRoom=null;
           if(code){try {await joinRoom(code)}catch(e){localMode();toast('Kunne ikke åpne rom: '+friendlyError(e),true)}}
@@ -495,6 +610,24 @@
     const b=e.target.closest('[data-action]');if(!b||b.disabled)return;
     const action=b.dataset.action;
     try {switch(action){
+      case 'open-admin':if(!isAdmin())throw Error('Bekreft administratorens e-post først.');setTab('admin');await loadAdminData();break;
+      case 'admin-refresh':if(isAdmin())await loadAdminData();break;
+      case 'send-admin-verify':if(!adminEmailAccount())throw Error('Ikke administratorkonto.');await firebase.sendEmailVerification(auth.currentUser);toast('Bekreftelseslenke er sendt til e-posten din.');break;
+      case 'refresh-admin-verify':await refreshAdminVerification();break;
+      case 'admin-confirm-delete':{
+        if(!isAdmin())throw Error('Ingen administratortilgang.');
+        const kind=b.dataset.kind,id=b.dataset.id,room=b.dataset.room,owner=b.dataset.owner;
+        const record=kind==='hall'?state.adminData.hallSessions.find(x=>x.id===id&&x.roomId===room):state.adminData.personalSessions.find(x=>x.id===id&&x.ownerUid===owner);
+        if(!record)throw Error('Økten finnes ikke i administratoroversikten. Oppdater listen.');
+        state.modal={type:'admin-delete',kind,id,room,owner,title:record.title};render();break;
+      }
+      case 'admin-delete-now':await deleteAdminItem();break;
+      case 'admin-rename':{
+        if(!isAdmin())throw Error('Ingen administratortilgang.');
+        const record=state.adminData.hallSessions.find(x=>x.id===b.dataset.id&&x.roomId===b.dataset.room);
+        if(!record)throw Error('Konkurransen finnes ikke. Oppdater listen.');
+        state.modal={type:'admin-rename',id:record.id,room:record.roomId,title:record.title};render();break;
+      }
       case 'stats-filter':state.statsFilter=b.dataset.filter;state.statsDistance=null;render();break;
       case 'stats-distance':state.statsDistance=Number(b.dataset.distance);render();break;
       case 'tab':if(b.dataset.tab==='ranking'&&state.tab==='putt'&&currentSession())state.inspectId=currentSession().id;setTab(b.dataset.tab);break;
@@ -542,9 +675,11 @@
     if(b.dataset.point && state.draft){state.draft.points[b.dataset.point]=clamp(b.value,0,100);const node=document.querySelector('.modal-note');if(node){const ds=draftDistances();node.textContent=`Totalt ${ds.length * state.draft.attempts} putter per spiller · Maks ${ds.reduce((a,x)=>a+x.points*state.draft.attempts,0)} poeng.`}}
   });
   document.addEventListener('submit',async e=>{
-    const form=e.target;if(!['new-session-form','player-form','rename-form','join-form','auth-form','profile-form'].includes(form.id))return;e.preventDefault();
+    const form=e.target;if(!['new-session-form','player-form','rename-form','join-form','auth-form','profile-form','admin-defaults-form','admin-rename-form'].includes(form.id))return;e.preventDefault();
     try{
-      if(form.id==='auth-form')await submitAuth(form);
+      if(form.id==='admin-defaults-form')await saveAdminDefaults(form);
+      else if(form.id==='admin-rename-form')await renameAdminSession(form);
+      else if(form.id==='auth-form')await submitAuth(form);
       else if(form.id==='profile-form')await saveProfile(form.querySelector('[name="name"]').value);
       else if(form.id==='new-session-form')await createSession(form);
       else if(form.id==='player-form')await addPlayer(form);
@@ -560,5 +695,5 @@
   render();initCloud();
   if(location.protocol==='https:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
   // Enkel kontroll i nettleserens konsoll ved feilsøking.
-  window.PuttLiga={version:'2.1',getState:()=>({mode:state.mode,roomId:state.roomId,players:state.players.length,sessions:state.sessions.length,cloudReady:state.cloudReady})};
+  window.PuttLiga={version:'4.0',getState:()=>({mode:state.mode,roomId:state.roomId,players:state.players.length,sessions:state.sessions.length,cloudReady:state.cloudReady})};
 })();
