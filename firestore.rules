@@ -1,0 +1,98 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn(){return request.auth != null;}
+    function isSelf(uid){return signedIn() && request.auth.uid == uid;}
+    function validShots(){
+      return request.resource.data.shots is map
+        && request.resource.data.shots.size() <= 15;
+    }
+    // Only the account owner can see their private profile and saved sessions.
+    match /users/{uid} {
+      allow read: if isSelf(uid);
+      allow create: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['name','createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 28;
+      allow update: if isSelf(uid)
+        && request.resource.data.keys().hasOnly(['name','createdAt'])
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.name is string
+        && request.resource.data.name.size() <= 28;
+      allow delete: if false;
+
+      match /sessions/{sessionId} {
+        allow read: if isSelf(uid);
+        allow create: if isSelf(uid)
+          && request.resource.data.createdBy == uid
+          && request.resource.data.id == sessionId
+          && request.resource.data.keys().hasOnly([
+            'id','title','type','distances','attempts','createdAt','createdBy',
+            'status','endedAt','shots','sourceRoom','sourceSession','updatedAt'])
+          && validShots();
+        allow update: if isSelf(uid)
+          && resource.data.createdBy == uid
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.id == resource.data.id
+          && request.resource.data.sourceRoom == resource.data.sourceRoom
+          && request.resource.data.sourceSession == resource.data.sourceSession
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.keys().hasOnly([
+            'id','title','type','distances','attempts','createdAt','createdBy',
+            'status','endedAt','shots','sourceRoom','sourceSession','updatedAt'])
+          && validShots();
+        allow delete: if isSelf(uid);
+      }
+    }
+    // A room code is an invitation. A signed-in player who knows it can read the scoreboard.
+    // Rooms cannot be enumerated.
+    match /rooms/{roomId} {
+      allow get: if signedIn();
+      allow list, delete: if false;
+      allow create: if signedIn()
+        && roomId.matches('[A-HJ-NP-Z2-9]{10}')
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['title','ownerUid','createdAt','activeSessionId','v']);
+      allow update: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.keys().hasOnly(['title','ownerUid','createdAt','activeSessionId','v']);
+      match /players/{playerId} {
+        allow get, list: if signedIn();
+        allow create: if isSelf(playerId)
+          && request.resource.data.uid == playerId
+          && request.resource.data.keys().hasOnly(['uid','name','createdAt','color'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 28;
+        allow update: if isSelf(playerId)
+          && resource.data.uid == playerId
+          && request.resource.data.uid == playerId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.keys().hasOnly(['uid','name','createdAt','color']);
+        allow delete: if isSelf(playerId);
+      }
+      match /sessions/{sessionId} {
+        allow get, list: if signedIn();
+        allow create: if signedIn()
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerUid == request.auth.uid
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.keys().hasOnly(['title','type','distances','attempts','createdAt','createdBy','status','endedAt']);
+        allow update: if signedIn()
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerUid == request.auth.uid
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.keys().hasOnly(['title','type','distances','attempts','createdAt','createdBy','status','endedAt']);
+        allow delete: if false;
+        match /scores/{playerId} {
+          allow get, list: if signedIn();
+          allow create, update: if isSelf(playerId)
+            && get(/databases/$(database)/documents/rooms/$(roomId)/sessions/$(sessionId)).data.status == 'active'
+            && request.resource.data.keys().hasOnly(['shots','updatedAt'])
+            && validShots();
+          allow delete: if false;
+        }
+      }
+    }
+  }
+}
